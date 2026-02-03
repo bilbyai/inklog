@@ -24,6 +24,7 @@ class TemplateScraper:
         end_date: date | None,
         output_dir: Path,
         options: dict[str, bool],
+        on_result=None,
     ) -> ScrapeResult:
         return ScrapeResult(
             scraper_id=self.meta.id,

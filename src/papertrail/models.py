@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 
 class ScraperMode(str, Enum):
@@ -14,6 +14,14 @@ class ScraperMode(str, Enum):
 
     FILE = "file"
     MARKDOWN = "markdown"
+
+
+class DownloadStatus(str, Enum):
+    """Status for download results."""
+
+    SUCCESS = "success"
+    FAILED = "failed"
+    NOT_FOUND = "not_found"
 
 
 @dataclass(frozen=True)
@@ -52,6 +60,30 @@ class FilenameRule:
 
 
 @dataclass(frozen=True)
+class DocTypeConfig:
+    """Configuration for a file-based document type."""
+
+    key: str
+    label: str
+    filename: str
+    description: str
+    output_subdir: str
+    url_rules: list[FilenameRule]
+    example_url: str
+    default_enabled: bool = False
+
+
+@dataclass(frozen=True)
+class FileDownloaderConfig:
+    """Configuration for file downloader scrapers."""
+
+    meta: ScraperMeta
+    doc_types: list[DocTypeConfig]
+    max_concurrent: int = 10
+    verify_ssl: bool = True
+
+
+@dataclass(frozen=True)
 class DocumentInfo:
     """Information for a single downloadable document."""
 
@@ -68,6 +100,7 @@ class DownloadResult:
 
     document: DocumentInfo
     success: bool
+    status: DownloadStatus
     error: str | None = None
     file_size: int | None = None
 
@@ -99,4 +132,5 @@ class Scraper(Protocol):
         end_date: date | None,
         output_dir: Path,
         options: dict[str, bool],
+        on_result: Callable[[DownloadResult], None] | None = None,
     ) -> ScrapeResult: ...

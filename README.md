@@ -18,18 +18,32 @@ uvx papertrail
 uvx papertrail list
 ```
 
+### Show example URLs
+
+```bash
+uvx papertrail info malaysia_parliament
+```
+
 ### Run a scraper (CLI)
 
 ```bash
 uvx papertrail run malaysia_parliament 2025-11-01 2025-11-30
 ```
 
+Run a single document type:
+
+```bash
+uvx papertrail run malaysia_parliament:lower_house_hansard 2025-11-01 2025-11-30
+```
+
 ## TUI
 
 The TUI shows the available scrapers, their descriptions, and lets you run a scraper with date ranges and options.
+Each Malaysia Parliament document type appears as its own row for quick runs.
 
 Key bindings:
 - `Enter` or `Run` button: run the selected scraper
+- Example URLs can be opened from the details pane
 - `Q`: quit
 
 ## Malaysia Parliament scraper
