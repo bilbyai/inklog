@@ -2,85 +2,69 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
+import asyncio
 import webbrowser
+from dataclasses import dataclass
+from datetime import date, datetime
 
+from rich.progress import ProgressBar
 from textual.app import App, ComposeResult
 from textual.containers import Container, Horizontal, Vertical
 from textual.screen import ModalScreen
+from textual.validation import Number
 from textual.widgets import (
     Button,
-    Checkbox,
+    DataTable,
     Footer,
     Header,
     Input,
     Label,
-    ListItem,
-    ListView,
-    RichLog,
     Static,
 )
 
-from papertrail.models import DownloadResult, DownloadStatus, Scraper, ScraperMode
+from papertrail.models import DownloadResult, DownloadStatus, Scraper
 from papertrail.scrapers import list_scrapers
 from papertrail.scrapers.file_downloader import FileDownloaderScraper
+from papertrail.utils.concurrency import get_max_concurrent, set_max_concurrent
 from papertrail.utils.dates import parse_iso_date
 
 
 @dataclass
 class RunConfig:
-    start_date: str | None
-    end_date: str | None
-    output_dir: str
-    options: dict[str, bool]
+    start_date: str
+    end_date: str
 
 
 @dataclass
 class TuiRow:
-    title: str
+    row_id: str
+    doc_id: str
+    label: str
     description: str
     example_url: str | None
     scraper: Scraper
     options_override: dict[str, bool] | None
 
 
-class RunScraperScreen(ModalScreen[RunConfig | None]):
-    def __init__(
-        self,
-        scraper: Scraper,
-        options_override: dict[str, bool] | None,
-        title: str | None = None,
-    ) -> None:
+@dataclass
+class RowState:
+    total: int
+    completed: int = 0
+    found: int = 0
+    not_found: int = 0
+    failed: int = 0
+
+
+class DateRangeScreen(ModalScreen[RunConfig | None]):
+    def __init__(self) -> None:
         super().__init__()
-        self.scraper = scraper
-        self.options_override = options_override
-        self.title = title
         self.error_message = Static("")
 
     def compose(self) -> ComposeResult:
-        meta = self.scraper.meta
-        title = self.title or meta.title
         with Container():
-            yield Label(f"Run: {title}")
-            if meta.supports_date_range:
-                yield Input(placeholder="Start date (YYYY-MM-DD)", id="start_date")
-                yield Input(placeholder="End date (YYYY-MM-DD)", id="end_date")
-            yield Input(
-                value=str(meta.default_output_dir), placeholder="Output dir", id="output_dir"
-            )
-
-            if meta.options and self.options_override is None:
-                yield Label("Options")
-                for option in meta.options:
-                    yield Checkbox(
-                        option.label,
-                        value=option.default,
-                        id=f"opt_{option.key}",
-                    )
-            if self.options_override is not None:
-                yield Label("Options: fixed to selected document type")
-
+            yield Label("Run selected document types")
+            yield Input(placeholder="Start date (YYYY-MM-DD)", id="start_date")
+            yield Input(placeholder="End date (YYYY-MM-DD)", id="end_date", value=datetime.now().strftime("%Y-%m-%d")) # defaults to today
             yield self.error_message
             with Horizontal():
                 yield Button("Run", id="run")
@@ -94,274 +78,310 @@ class RunScraperScreen(ModalScreen[RunConfig | None]):
             self.dismiss(None)
             return
 
-        meta = self.scraper.meta
-        start_date = None
-        end_date = None
-        if meta.supports_date_range:
-            start_value = self.query_one("#start_date", Input).value.strip()
-            end_value = self.query_one("#end_date", Input).value.strip()
-            if not start_value or not end_value:
-                self._set_error("Start and end dates are required.")
-                return
-            try:
-                parse_iso_date(start_value)
-                parse_iso_date(end_value)
-            except ValueError as exc:
-                self._set_error(str(exc))
-                return
-            start_date = start_value
-            end_date = end_value
-
-        output_dir = self.query_one("#output_dir", Input).value.strip()
-        if not output_dir:
-            self._set_error("Output directory is required.")
+        start_value = self.query_one("#start_date", Input).value.strip()
+        end_value = self.query_one("#end_date", Input).value.strip()
+        if not start_value or not end_value:
+            self._set_error("Start and end dates are required.")
+            return
+        try:
+            parse_iso_date(start_value)
+            parse_iso_date(end_value)
+        except ValueError as exc:
+            self._set_error(str(exc))
             return
 
-        if self.options_override is not None:
-            options = dict(self.options_override)
-        else:
-            options: dict[str, bool] = {}
-            for option in meta.options:
-                checkbox = self.query_one(f"#opt_{option.key}", Checkbox)
-                options[option.key] = checkbox.value
+        self.dismiss(RunConfig(start_date=start_value, end_date=end_value))
 
-        self.dismiss(
-            RunConfig(
-                start_date=start_date,
-                end_date=end_date,
-                output_dir=output_dir,
-                options=options,
+
+class MaxConcurrentScreen(ModalScreen[int | None]):
+
+    CSS = """
+    MaxConcurrentScreen {
+        align: center middle;
+    }
+
+    #max_concurrent_dialog {
+        width: 80;
+        height: 16;
+        padding: 2 4;
+    }
+    """
+
+    BINDINGS = [("enter", "submit", "Submit"), ("escape", "cancel", "Cancel")]
+
+    def __init__(self, current_value: int) -> None:
+        super().__init__()
+        self.current_value: int = current_value
+        self.error_message = Static("")
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="max_concurrent_dialog"):
+            yield Label("Set max concurrent downloads (e.g., 16)")
+            yield Label("This controls how many downloads can run at the same time.")
+            yield Input(
+                value=str(self.current_value),
+                id="max_concurrent_input",
+                type="integer",
+                placeholder="16",
+                validators=[
+                    Number(minimum=1, maximum=1000)
+                ],
             )
-        )
+            yield self.error_message
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    # def on_mount(self) -> None:
+    #     self.call_after_refresh(self._focus_input)
+
+    # def _focus_input(self) -> None:
+    #     input_widget = self.query_one("#max_concurrent", Input)
+    #     self.set_focus(input_widget)
+    #     input_widget.cursor_position = len(input_widget.value)
+
+    def _submit_value(self) -> None:
+        raw_value = self.query_one("#max_concurrent_input", Input).value.strip()
+        if not raw_value.isdigit():
+            self.error_message.update("Enter a positive integer.")
+            return
+        value = int(raw_value)
+        if value < 1:
+            self.error_message.update("Enter a value of 1 or more.")
+            return
+        self.dismiss(value)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "cancel":
+            self.dismiss(None)
+            return
+
+        if event.button.id == "save":
+            self._submit_value()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "max_concurrent_input":
+            self._submit_value()
+
+    def action_submit(self) -> None:
+        self._submit_value()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
 
 
 class PapertrailApp(App):
+
+    TITLE = "papertrail"
+    SUB_TITLE = "Download files from the internet"
+
     CSS = """
     Screen {
         layout: vertical;
     }
 
-    #main {
+    #doc_table {
         height: 1fr;
     }
 
-    #scraper_list {
-        width: 40%;
+    #max_concurrent {
+        height: 1;
     }
 
-    #details {
-        width: 60%;
-        padding: 1;
-    }
-
-    #status_log {
-        height: 8;
-    }
-    #status_summary {
-        height: 3;
+    #status {
+        height: 2;
     }
     """
 
-    BINDINGS = [("q", "quit", "Quit")]
+    BINDINGS = [
+        ("q", "quit", "Quit"),
+        ("space", "toggle_select", "Toggle"),
+        ("enter", "run_selected", "Run"),
+        ("o", "open_url", "Open URL"),
+        ("m", "edit_max", "Max concurrent"),
+    ]
 
     def __init__(self) -> None:
         super().__init__()
         self.scrapers: list[Scraper] = list(list_scrapers())
-        self.rows: list[TuiRow] = []
-        self.selected_row: TuiRow | None = None
+        self.rows_by_key: dict[str, TuiRow] = {}
+        self.row_states: dict[str, RowState] = {}
+        self.selected_keys: set[str] = set()
+        self.table: DataTable | None = None
+        self.highlighted_row_id: str | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
-        with Horizontal(id="main"):
-            with Vertical():
-                yield Label("Scrapers")
-                yield ListView(id="scraper_list")
-            with Vertical(id="details"):
-                yield Label("Details")
-                yield Static("Select a scraper.", id="details_text")
-                yield Button("Open example URL", id="open_example", disabled=True)
-                yield Button("Run", id="run")
-                yield RichLog(id="status_log")
-                yield Static("", id="status_summary")
+        yield Static("", id="max_concurrent")
+        yield DataTable(id="doc_table")
+        yield Static("", id="status")
         yield Footer()
 
     def on_mount(self) -> None:
-        list_view = self.query_one("#scraper_list", ListView)
-        self.rows = _build_rows(self.scrapers)
-        for row in self.rows:
-            list_view.append(ListItem(Label(row.title)))
-        if self.rows:
-            list_view.index = 0
+        table = self.query_one("#doc_table", DataTable)
+        self.table = table
+        table.cursor_type = "row"
+        table.zebra_stripes = True
+        self._configure_table()
+        self._render_max_concurrent()
 
-    def _update_details(self) -> None:
-        details = self.query_one("#details_text", Static)
-        if not self.selected_row:
-            details.update("Select a scraper.")
-            self._update_open_button(None)
+    def _configure_table(self) -> None:
+        if not self.table:
             return
+        self.table.clear()
+        self.table.add_column("Selected", key="selected", width=9)
+        self.table.add_column("ID", key="id", width=24)
+        self.table.add_column("Label", key="label", width=46)
+        self.table.add_column("Example URL", key="url")
+        self.table.add_column("Found", key="found", width=7)
+        self.table.add_column("Not Found", key="not_found", width=10)
+        self.table.add_column("Failed", key="failed", width=7)
+        self.table.add_column("Progress", key="progress", width=22)
 
-        row = self.selected_row
-        meta = row.scraper.meta
-        mode_line = f"Mode: {meta.mode.value}"
-        range_line = "Date range required" if meta.supports_date_range else "No date range"
-        detail_text = f"{row.title}\n\n{row.description}\n\n{mode_line}\n{range_line}"
-        if row.options_override is None:
-            option_lines = "\n".join(f"- {opt.label}" for opt in meta.options) or "None"
-            example_lines = self._example_url_lines(row.scraper)
-            detail_text += f"\n\nOptions:\n{option_lines}\n\nExample URLs:\n{example_lines}"
-        else:
-            if row.example_url:
-                detail_text += f"\n\nExample URL:\n{row.example_url}"
-        details.update(detail_text)
-        self._update_open_button(row.example_url)
-
-    def _example_url_lines(self, scraper: Scraper) -> str:
-        if not isinstance(scraper, FileDownloaderScraper):
-            return "None"
-        lines = [f"- {doc.label}: {doc.example_url}" for doc in scraper.doc_types]
-        return "\n".join(lines) if lines else "None"
-
-    def _update_open_button(self, example_url: str | None) -> None:
-        button = self.query_one("#open_example", Button)
-        if example_url:
-            button.disabled = False
-            button.label = "Open example URL"
-        else:
-            button.disabled = True
-            button.label = "No example URL"
-
-    def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
-        index = event.list_view.index
-        if index is None or index >= len(self.rows):
-            self.selected_row = None
-        else:
-            self.selected_row = self.rows[index]
-        self._update_details()
-
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "open_example":
-            if self.selected_row and self.selected_row.example_url:
-                webbrowser.open(self.selected_row.example_url)
-            return
-        if event.button.id != "run":
-            return
-        if not self.selected_row:
-            return
-
-        if self.selected_row.scraper.meta.mode == ScraperMode.MARKDOWN:
-            self.query_one("#status_summary", Static).update(
-                "Markdown mode is not implemented yet."
+        rows = _build_rows(self.scrapers)
+        self.selected_keys = set()
+        self.row_states = {}
+        self.rows_by_key = {row.row_id: row for row in rows}
+        for row in rows:
+            self.row_states[row.row_id] = RowState(total=0)
+            self.table.add_row(
+                "",
+                row.doc_id,
+                row.label,
+                row.example_url or "",
+                "0",
+                "0",
+                "0",
+                _progress_bar(0, 1),
+                key=row.row_id,
             )
-            return
 
-        config = await self.push_screen(
-            RunScraperScreen(
-                self.selected_row.scraper,
-                self.selected_row.options_override,
-                self.selected_row.title,
-            )
-        )
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        row_id = _row_id(event.row_key)
+        self.highlighted_row_id = row_id
+        row = self.rows_by_key.get(row_id)
+        status = self.query_one("#status", Static)
+        if not row:
+            status.update("")
+            return
+        status.update(row.description)
+
+    def action_toggle_select(self) -> None:
+        if not self.table:
+            return
+        if not self.highlighted_row_id:
+            return
+        row_id = self.highlighted_row_id
+        if row_id not in self.rows_by_key:
+            return
+        if row_id in self.selected_keys:
+            self.selected_keys.remove(row_id)
+            self.table.update_cell(row_id, "selected", "")
+        else:
+            self.selected_keys.add(row_id)
+            self.table.update_cell(row_id, "selected", "✓")
+
+    async def action_run_selected(self) -> None:
+        if not self.selected_keys:
+            self.query_one("#status", Static).update("Select at least one row.")
+            return
+        config = await self.push_screen(DateRangeScreen())
         if config is None:
             return
-        await self._run_scraper(config)
+        await self._run_selected(config)
 
-    async def _run_scraper(self, config: RunConfig) -> None:
-        if not self.selected_row:
+    def action_open_url(self) -> None:
+        if not self.table:
             return
-        status_log = self.query_one("#status_log", RichLog)
-        status_summary = self.query_one("#status_summary", Static)
-        status_log.clear()
-        status_summary.update("Running...")
+        if not self.highlighted_row_id:
+            return
+        row_id = self.highlighted_row_id
+        row = self.rows_by_key.get(row_id)
+        if row and row.example_url:
+            webbrowser.open(row.example_url)
 
-        start_date = parse_iso_date(config.start_date) if config.start_date else None
-        end_date = parse_iso_date(config.end_date) if config.end_date else None
-        output_dir = Path(config.output_dir)
+    async def action_edit_max(self) -> None:
+        current = get_max_concurrent()
+        new_value = await self.push_screen(MaxConcurrentScreen(current))
+        if new_value is None:
+            return
+        set_max_concurrent(new_value)
+        self._render_max_concurrent()
 
-        label_map, label_order = _label_info(self.selected_row.scraper)
+    async def _run_selected(self, config: RunConfig) -> None:
+        if not self.table:
+            return
+        status = self.query_one("#status", Static)
+        status.update("Running...")
+
+        start = parse_iso_date(config.start_date)
+        end = parse_iso_date(config.end_date)
+        if start > end:
+            status.update("Start date must be before or equal to end date.")
+            return
+
+        total_dates = _date_count(start, end)
+        for row_id in self.selected_keys:
+            state = self.row_states[row_id]
+            state.total = total_dates
+            state.completed = 0
+            state.found = 0
+            state.not_found = 0
+            state.failed = 0
+            self._update_row(row_id)
+
+        tasks = []
+        for row_id in self.selected_keys:
+            row = self.rows_by_key[row_id]
+            tasks.append(self._run_row(row, start, end))
+
+        await asyncio.gather(*tasks)
+        status.update("Completed.")
+
+    async def _run_row(self, row: TuiRow, start: date, end: date) -> None:
+        options = _options_for_row(row)
 
         def on_result(result: DownloadResult) -> None:
-            label = label_map.get(result.document.doc_type, result.document.doc_type)
+            state = self.row_states[row.row_id]
+            state.completed += 1
             if result.status == DownloadStatus.SUCCESS:
-                status_log.write(f"FOUND [{label}] {result.document.filename}")
+                state.found += 1
             elif result.status == DownloadStatus.NOT_FOUND:
-                status_log.write(f"NOT FOUND [{label}] {result.document.filename}")
+                state.not_found += 1
             else:
-                error = f" ({result.error})" if result.error else ""
-                status_log.write(f"FAILED [{label}] {result.document.filename}{error}")
+                state.failed += 1
+            self._update_row(row.row_id)
 
         try:
-            result = await self.selected_row.scraper.run(
-                start_date=start_date,
-                end_date=end_date,
-                output_dir=output_dir,
-                options=config.options,
+            await row.scraper.run(
+                start_date=start,
+                end_date=end,
+                output_dir=row.scraper.meta.default_output_dir,
+                options=options,
                 on_result=on_result,
             )
         except Exception as exc:
-            status_summary.update(f"Error: {exc}")
-            return
+            self.query_one("#status", Static).update(f"Error while running {row.label}: {exc}")
 
-        summary_lines = _summary_lines(result.results, label_map, label_order)
-        status_summary.update("Completed.\n" + "\n".join(summary_lines))
+    def _update_row(self, row_id: str) -> None:
+        if not self.table:
+            return
+        state = self.row_states[row_id]
+        self.table.update_cell(row_id, "found", str(state.found))
+        self.table.update_cell(row_id, "not_found", str(state.not_found))
+        self.table.update_cell(row_id, "failed", str(state.failed))
+        self.table.update_cell(row_id, "progress", _progress_bar(state.completed, state.total))
+
+    def _render_max_concurrent(self) -> None:
+        value = get_max_concurrent()
+        self.query_one("#max_concurrent", Static).update(
+            f"Max concurrent downloads: {value} (press M to change)"
+        )
 
 
 def run_tui() -> None:
     app = PapertrailApp()
     app.run()
-
-
-def _label_info(scraper: Scraper | None) -> tuple[dict[str, str], list[str]]:
-    if not scraper:
-        return {}, []
-    label_map = {option.key: option.label for option in scraper.meta.options}
-    label_order = [option.key for option in scraper.meta.options]
-    return label_map, label_order
-
-
-def _summary_lines(
-    results: list[DownloadResult],
-    label_map: dict[str, str],
-    label_order: list[str],
-) -> list[str]:
-    counts: dict[str, dict[DownloadStatus, int]] = {}
-    for result in results:
-        label = label_map.get(result.document.doc_type, result.document.doc_type)
-        status_counts = counts.setdefault(
-            label,
-            {
-                DownloadStatus.SUCCESS: 0,
-                DownloadStatus.NOT_FOUND: 0,
-                DownloadStatus.FAILED: 0,
-            },
-        )
-        status_counts[result.status] += 1
-
-    lines = []
-    seen_labels: set[str] = set()
-    for key in label_order:
-        label = label_map.get(key, key)
-        if label not in counts:
-            continue
-        status = counts[label]
-        seen_labels.add(label)
-        lines.append(
-            f"{label}: Found {status[DownloadStatus.SUCCESS]}, Not found {status[DownloadStatus.NOT_FOUND]}, "
-            f"Failed {status[DownloadStatus.FAILED]}"
-        )
-
-    for label, status in counts.items():
-        if label in seen_labels:
-            continue
-        lines.append(
-            f"{label}: Found {status[DownloadStatus.SUCCESS]}, Not found {status[DownloadStatus.NOT_FOUND]}, "
-            f"Failed {status[DownloadStatus.FAILED]}"
-        )
-
-    total_found = sum(status[DownloadStatus.SUCCESS] for status in counts.values())
-    total_not_found = sum(status[DownloadStatus.NOT_FOUND] for status in counts.values())
-    total_failed = sum(status[DownloadStatus.FAILED] for status in counts.values())
-    lines.append(f"Total: Found {total_found}, Not found {total_not_found}, Failed {total_failed}.")
-    return lines
 
 
 def _build_rows(scrapers: list[Scraper]) -> list[TuiRow]:
@@ -373,7 +393,9 @@ def _build_rows(scrapers: list[Scraper]) -> list[TuiRow]:
                 options_override = {key: key == doc_type.key for key in option_keys}
                 rows.append(
                     TuiRow(
-                        title=doc_type.label,
+                        row_id=doc_type.key,
+                        doc_id=doc_type.key,
+                        label=doc_type.label,
                         description=f"{doc_type.description}\nSource: {scraper.meta.title}",
                         example_url=doc_type.example_url,
                         scraper=scraper,
@@ -383,7 +405,9 @@ def _build_rows(scrapers: list[Scraper]) -> list[TuiRow]:
         else:
             rows.append(
                 TuiRow(
-                    title=scraper.meta.title,
+                    row_id=scraper.meta.id,
+                    doc_id=scraper.meta.id,
+                    label=scraper.meta.title,
                     description=scraper.meta.description,
                     example_url=None,
                     scraper=scraper,
@@ -391,3 +415,24 @@ def _build_rows(scrapers: list[Scraper]) -> list[TuiRow]:
                 )
             )
     return rows
+
+
+def _row_id(row_key: object) -> str:
+    if hasattr(row_key, "value"):
+        return getattr(row_key, "value") or ""
+    return str(row_key)
+
+
+def _date_count(start: date, end: date) -> int:
+    return (end - start).days + 1
+
+
+def _options_for_row(row: TuiRow) -> dict[str, bool]:
+    if row.options_override is not None:
+        return dict(row.options_override)
+    return {option.key: option.default for option in row.scraper.meta.options}
+
+
+def _progress_bar(completed: int, total: int) -> ProgressBar:
+    safe_total = total if total > 0 else 1
+    return ProgressBar(total=safe_total, completed=completed, width=20)

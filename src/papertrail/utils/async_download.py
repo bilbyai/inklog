@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Callable
+from collections.abc import Callable
 from pathlib import Path
 
 import aiofiles
 import httpx
 
 from papertrail.models import DocumentInfo, DownloadResult, DownloadStatus
+from papertrail.utils.concurrency import get_semaphore
 
 
 async def _download_one(
@@ -80,12 +81,13 @@ async def _download_one(
 async def download_documents(
     documents: list[DocumentInfo],
     output_dir: Path,
-    max_concurrent: int = 10,
     verify_ssl: bool = True,
     on_result: Callable[[DownloadResult], None] | None = None,
+    semaphore: asyncio.Semaphore | None = None,
 ) -> list[DownloadResult]:
     timeout_config = httpx.Timeout(connect=60.0, read=60.0, write=60.0, pool=60.0)
-    semaphore = asyncio.Semaphore(max_concurrent)
+    if semaphore is None:
+        semaphore = get_semaphore()
 
     async with httpx.AsyncClient(timeout=timeout_config, verify=verify_ssl) as client:
         tasks = [

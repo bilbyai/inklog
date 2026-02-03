@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Callable
 
 from papertrail.models import (
     DocTypeConfig,
     DocumentInfo,
+    DownloadResult,
     FileDownloaderConfig,
     OptionSpec,
     Scraper,
     ScrapeResult,
     ScraperMeta,
-    DownloadResult,
 )
 from papertrail.utils.async_download import download_documents
 from papertrail.utils.filename_rules import render_template, select_rule
@@ -89,7 +89,6 @@ class FileDownloaderScraper(Scraper):
         results = await download_documents(
             documents,
             output_dir=output_dir,
-            max_concurrent=self._config.max_concurrent,
             verify_ssl=self._config.verify_ssl,
             on_result=on_result,
         )

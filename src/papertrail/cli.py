@@ -13,6 +13,7 @@ from papertrail.models import DownloadResult, DownloadStatus, ScraperMode
 from papertrail.scrapers import get_scraper, list_scrapers
 from papertrail.scrapers.file_downloader import FileDownloaderScraper
 from papertrail.tui.app import run_tui
+from papertrail.utils.concurrency import set_max_concurrent
 from papertrail.utils.dates import parse_iso_date
 
 app = typer.Typer(add_completion=False, help="Papertrail scrapers")
@@ -112,6 +113,12 @@ def run(
     start_date: str | None = typer.Argument(None, help="Start date (YYYY-MM-DD)"),
     end_date: str | None = typer.Argument(None, help="End date (YYYY-MM-DD)"),
     output_dir: Path | None = typer.Option(None, "--output", "-o"),
+    max_concurrent: int | None = typer.Option(
+        None,
+        "--max-concurrent",
+        "-c",
+        help="Max concurrent downloads (global)",
+    ),
     set_option: list[str] = typer.Option(
         None, "--set", help="Override options, e.g. key=true", show_default=False
     ),
@@ -125,6 +132,12 @@ def run(
     if scraper.meta.mode == ScraperMode.MARKDOWN:
         typer.echo("Markdown mode is not implemented yet.")
         raise typer.Exit(1)
+
+    if max_concurrent is not None:
+        try:
+            set_max_concurrent(max_concurrent)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
 
     if doc_key and set_option:
         raise typer.BadParameter("--set cannot be used with a doc type target.")
