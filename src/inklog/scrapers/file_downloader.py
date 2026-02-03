@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
 
-from papertrail.models import (
+from inklog.models import (
     DocTypeConfig,
     DocumentInfo,
     DownloadResult,
@@ -16,8 +16,8 @@ from papertrail.models import (
     ScrapeResult,
     ScraperMeta,
 )
-from papertrail.utils.async_download import download_documents
-from papertrail.utils.filename_rules import render_template, select_rule
+from inklog.utils.async_download import download_documents
+from inklog.utils.filename_rules import render_template, select_rule
 
 
 def _options_from_doc_types(doc_types: list[DocTypeConfig]) -> list[OptionSpec]:

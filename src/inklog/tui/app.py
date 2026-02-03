@@ -7,9 +7,11 @@ import webbrowser
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from rich.progress import ProgressBar
+from rich.progress_bar import ProgressBar
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical
+from textual.reactive import reactive
 from textual.screen import ModalScreen
 from textual.validation import Number
 from textual.widgets import (
@@ -22,11 +24,11 @@ from textual.widgets import (
     Static,
 )
 
-from papertrail.models import DownloadResult, DownloadStatus, Scraper
-from papertrail.scrapers import list_scrapers
-from papertrail.scrapers.file_downloader import FileDownloaderScraper
-from papertrail.utils.concurrency import get_max_concurrent, set_max_concurrent
-from papertrail.utils.dates import parse_iso_date
+from inklog.models import DownloadResult, DownloadStatus, Scraper
+from inklog.scrapers import list_scrapers
+from inklog.scrapers.file_downloader import FileDownloaderScraper
+from inklog.utils.concurrency import get_max_concurrent, set_max_concurrent
+from inklog.utils.dates import parse_iso_date
 
 
 @dataclass
@@ -52,19 +54,36 @@ class RowState:
     completed: int = 0
     found: int = 0
     not_found: int = 0
+    skipped: int = 0
     failed: int = 0
 
 
 class DateRangeScreen(ModalScreen[RunConfig | None]):
+    CSS = """
+    DateRangeScreen {
+        align: center middle;
+    }
+
+    #date_range_modal {
+        width: 80;
+        height: 40;
+        padding: 2 4;
+    }
+    """
+
     def __init__(self) -> None:
         super().__init__()
         self.error_message = Static("")
 
     def compose(self) -> ComposeResult:
-        with Container():
+        with Vertical(id="date_range_modal"):
             yield Label("Run selected document types")
-            yield Input(placeholder="Start date (YYYY-MM-DD)", id="start_date")
-            yield Input(placeholder="End date (YYYY-MM-DD)", id="end_date", value=datetime.now().strftime("%Y-%m-%d")) # defaults to today
+            yield Input(placeholder="Start date (YYYY-MM-DD)", id="start_date_input")
+            yield Input(
+                placeholder="End date (YYYY-MM-DD)",
+                id="end_date_input",
+                value=datetime.now().strftime("%Y-%m-%d"),
+            )  # defaults to today
             yield self.error_message
             with Horizontal():
                 yield Button("Run", id="run")
@@ -78,8 +97,8 @@ class DateRangeScreen(ModalScreen[RunConfig | None]):
             self.dismiss(None)
             return
 
-        start_value = self.query_one("#start_date", Input).value.strip()
-        end_value = self.query_one("#end_date", Input).value.strip()
+        start_value = self.query_one("#start_date_input", Input).value.strip()
+        end_value = self.query_one("#end_date_input", Input).value.strip()
         if not start_value or not end_value:
             self._set_error("Start and end dates are required.")
             return
@@ -94,7 +113,6 @@ class DateRangeScreen(ModalScreen[RunConfig | None]):
 
 
 class MaxConcurrentScreen(ModalScreen[int | None]):
-
     CSS = """
     MaxConcurrentScreen {
         align: center middle;
@@ -123,9 +141,7 @@ class MaxConcurrentScreen(ModalScreen[int | None]):
                 id="max_concurrent_input",
                 type="integer",
                 placeholder="16",
-                validators=[
-                    Number(minimum=1, maximum=1000)
-                ],
+                validators=[Number(minimum=1, maximum=1000)],
             )
             yield self.error_message
             with Horizontal():
@@ -171,8 +187,9 @@ class MaxConcurrentScreen(ModalScreen[int | None]):
 
 
 class PapertrailApp(App):
+    max_concurrent_value = reactive(0)
 
-    TITLE = "papertrail"
+    TITLE = "inklog"
     SUB_TITLE = "Download files from the internet"
 
     CSS = """
@@ -194,11 +211,11 @@ class PapertrailApp(App):
     """
 
     BINDINGS = [
-        ("q", "quit", "Quit"),
-        ("space", "toggle_select", "Toggle"),
-        ("enter", "run_selected", "Run"),
-        ("o", "open_url", "Open URL"),
-        ("m", "edit_max", "Max concurrent"),
+        Binding("q", "quit", "Quit", show=True),
+        Binding("space", "toggle_select", "Toggle", show=True),
+        Binding("enter", "run_selected", "Run", show=True),
+        Binding("o", "open_url", "Open URL", show=True),
+        Binding("m", "edit_max", "Max concurrent", show=True),
     ]
 
     def __init__(self) -> None:
@@ -219,11 +236,26 @@ class PapertrailApp(App):
 
     def on_mount(self) -> None:
         table = self.query_one("#doc_table", DataTable)
+        self.max_concurrent_value = get_max_concurrent()
         self.table = table
         table.cursor_type = "row"
         table.zebra_stripes = True
         self._configure_table()
         self._render_max_concurrent()
+        self.set_focus(table)
+
+    def watch_max_concurrent_value(self, value: int) -> None:
+        self._render_max_concurrent()
+
+    # def on_key(self, event) -> None:
+    #     if isinstance(self.screen, (DateRangeScreen, MaxConcurrentScreen)):
+    #         return
+    #     if event.key == "enter":
+    #         event.prevent_default()
+    #         self.run_worker(self.action_run_selected())
+    #     elif event.key == "space":
+    #         event.prevent_default()
+    #         self.action_toggle_select()
 
     def _configure_table(self) -> None:
         if not self.table:
@@ -235,6 +267,7 @@ class PapertrailApp(App):
         self.table.add_column("Example URL", key="url")
         self.table.add_column("Found", key="found", width=7)
         self.table.add_column("Not Found", key="not_found", width=10)
+        self.table.add_column("Skipped", key="skipped", width=8)
         self.table.add_column("Failed", key="failed", width=7)
         self.table.add_column("Progress", key="progress", width=22)
 
@@ -249,6 +282,7 @@ class PapertrailApp(App):
                 row.doc_id,
                 row.label,
                 row.example_url or "",
+                "0",
                 "0",
                 "0",
                 "0",
@@ -306,7 +340,8 @@ class PapertrailApp(App):
         if new_value is None:
             return
         set_max_concurrent(new_value)
-        self._render_max_concurrent()
+        # self._render_max_concurrent()
+        self.max_concurrent_value = new_value
 
     async def _run_selected(self, config: RunConfig) -> None:
         if not self.table:
@@ -327,6 +362,7 @@ class PapertrailApp(App):
             state.completed = 0
             state.found = 0
             state.not_found = 0
+            state.skipped = 0
             state.failed = 0
             self._update_row(row_id)
 
@@ -348,6 +384,8 @@ class PapertrailApp(App):
                 state.found += 1
             elif result.status == DownloadStatus.NOT_FOUND:
                 state.not_found += 1
+            elif result.status == DownloadStatus.SKIPPED:
+                state.skipped += 1
             else:
                 state.failed += 1
             self._update_row(row.row_id)
@@ -369,6 +407,7 @@ class PapertrailApp(App):
         state = self.row_states[row_id]
         self.table.update_cell(row_id, "found", str(state.found))
         self.table.update_cell(row_id, "not_found", str(state.not_found))
+        self.table.update_cell(row_id, "skipped", str(state.skipped))
         self.table.update_cell(row_id, "failed", str(state.failed))
         self.table.update_cell(row_id, "progress", _progress_bar(state.completed, state.total))
 

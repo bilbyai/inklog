@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-_max_concurrent = 8
+_max_concurrent = 16
 _semaphore = asyncio.Semaphore(_max_concurrent)
 
 

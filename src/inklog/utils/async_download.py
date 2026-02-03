@@ -9,8 +9,8 @@ from pathlib import Path
 import aiofiles
 import httpx
 
-from papertrail.models import DocumentInfo, DownloadResult, DownloadStatus
-from papertrail.utils.concurrency import get_semaphore
+from inklog.models import DocumentInfo, DownloadResult, DownloadStatus
+from inklog.utils.concurrency import get_semaphore
 
 
 async def _download_one(
@@ -21,6 +21,15 @@ async def _download_one(
 ) -> DownloadResult:
     async with semaphore:
         try:
+            file_path = output_dir / document.local_path
+            if file_path.exists():
+                return DownloadResult(
+                    document=document,
+                    success=True,
+                    status=DownloadStatus.SKIPPED,
+                    file_size=file_path.stat().st_size,
+                )
+
             response = await client.get(document.url, follow_redirects=True)
             if response.status_code == 404:
                 return DownloadResult(
@@ -49,7 +58,6 @@ async def _download_one(
                     error=f"Not a valid PDF (server returned: {error_msg[:100]})",
                 )
 
-            file_path = output_dir / document.local_path
             file_path.parent.mkdir(parents=True, exist_ok=True)
 
             async with aiofiles.open(file_path, "wb") as handle:

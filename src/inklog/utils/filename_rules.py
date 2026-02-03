@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from papertrail.models import FilenameRule
+from inklog.models import FilenameRule
 
 
 def render_template(template: str, target_date: date) -> str:

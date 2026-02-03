@@ -21,6 +21,7 @@ class DownloadStatus(str, Enum):
     """Status for download results."""
 
     SUCCESS = "success"
+    SKIPPED = "skipped"
     FAILED = "failed"
     NOT_FOUND = "not_found"
 

@@ -1,6 +1,6 @@
-# Papertrail
+# Inklog
 
-Papertrail is a collection of uvx-friendly scrapers for analysts. It provides a TUI for browsing available scrapers and a CLI for automation. The current focus is downloading files (PDF/EPUB). Webpage-to-markdown scraping is planned but not implemented yet.
+Inklog is a collection of uvx-friendly scrapers for analysts. It provides a TUI for browsing available scrapers and a CLI for automation. The current focus is downloading files (PDF/EPUB). Webpage-to-markdown scraping is planned but not implemented yet.
 
 All dates in this repository use the ISO8601 format: `YYYY-MM-DD`.
 
@@ -9,31 +9,31 @@ All dates in this repository use the ISO8601 format: `YYYY-MM-DD`.
 ### Run the TUI
 
 ```bash
-uvx papertrail
+uvx inklog
 ```
 
 ### List scrapers
 
 ```bash
-uvx papertrail list
+uvx inklog list
 ```
 
 ### Show example URLs
 
 ```bash
-uvx papertrail info malaysia_parliament
+uvx inklog info malaysia_parliament
 ```
 
 ### Run a scraper (CLI)
 
 ```bash
-uvx papertrail run malaysia_parliament 2025-11-01 2025-11-30
+uvx inklog run malaysia_parliament 2025-11-01 2025-11-30
 ```
 
 Run a single document type:
 
 ```bash
-uvx papertrail run malaysia_parliament:lower_house_hansard 2025-11-01 2025-11-30
+uvx inklog run malaysia_parliament:lower_house_hansard 2025-11-01 2025-11-30
 ```
 
 ## TUI
@@ -57,14 +57,14 @@ This scraper downloads PDFs from the Malaysia Parliament site for the following 
 
 ### Filename rules
 
-Some sources change their filename patterns over the years. Papertrail models this using date-bound filename rules, so each document type can define a list of templates tied to start/end dates. The Malaysia Parliament scraper ships with the current pattern and a rules table that can be extended when historical patterns are known.
+Some sources change their filename patterns over the years. Inklog models this using date-bound filename rules, so each document type can define a list of templates tied to start/end dates. The Malaysia Parliament scraper ships with the current pattern and a rules table that can be extended when historical patterns are known.
 
 ## CLI options
 
-`papertrail run` supports overriding boolean options with `--set`:
+`inklog run` supports overriding boolean options with `--set`:
 
 ```bash
-uvx papertrail run malaysia_parliament 2025-11-01 2025-11-30 \
+uvx inklog run malaysia_parliament 2025-11-01 2025-11-30 \
   --set jawapan_lisan_rakyat=true \
   --set jawapan_bukan_lisan_rakyat=true \
   --set penyata_rasmi_rakyat=true \
@@ -73,11 +73,11 @@ uvx papertrail run malaysia_parliament 2025-11-01 2025-11-30 \
 
 ## Adding a new scraper
 
-1) Copy `src/papertrail/scrapers/template.py` and rename it.
+1) Copy `src/inklog/scrapers/template.py` and rename it.
 2) Update `ScraperMeta` and implement `run()`.
 3) Ensure the module exports `SCRAPER`.
 
-Scrapers are auto-discovered from the `papertrail.scrapers` package.
+Scrapers are auto-discovered from the `inklog.scrapers` package.
 
 ## Development
 

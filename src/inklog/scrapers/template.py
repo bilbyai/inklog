@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from papertrail.models import ScrapeResult, ScraperMeta, ScraperMode
+from inklog.models import ScrapeResult, ScraperMeta, ScraperMode
 
 
 class TemplateScraper:

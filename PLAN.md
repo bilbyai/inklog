@@ -8,7 +8,7 @@
 2) Package layout
 - Use src/ layout.
 - Proposed structure:
-  - src/papertrail/
+  - src/inklog/
     - cli.py (CLI entrypoint; default launches TUI)
     - tui/ (Textual app, screens, widgets)
     - scrapers/
@@ -20,7 +20,7 @@
 
 3) Packaging & uvx
 - Update pyproject.toml:
-  - project.scripts: papertrail = "papertrail.cli:app"
+  - project.scripts: inklog = "inklog.cli:app"
   - deps: textual, httpx, aiofiles, rich, typer
   - dev extras: ruff, pytest, pytest-asyncio
   - ruff + pytest config
@@ -62,9 +62,9 @@
 - Provide toggles for doc types in CLI/TUI.
 
 8) CLI
-- papertrail (no args) launches the TUI.
-- papertrail list
-- papertrail run <scraper_id> <start_date> <end_date> [options]
+- inklog (no args) launches the TUI.
+- inklog list
+- inklog run <scraper_id> <start_date> <end_date> [options]
 - Strict ISO YYYY-MM-DD validation.
 - If mode is markdown, show "TBD not implemented".
 
@@ -81,9 +81,9 @@
 10) README
 - Purpose and workflow.
 - uvx usage:
-  - uvx papertrail (TUI)
-  - uvx papertrail list
-  - uvx papertrail run malaysia_parliament 2025-11-01 2025-11-30
+- uvx inklog (TUI)
+- uvx inklog list
+- uvx inklog run malaysia_parliament 2025-11-01 2025-11-30
 - Enforce YYYY-MM-DD date rule.
 - How to add a scraper (copy template, register).
 - Modes: file supported, markdown TBD.

@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import cast
 
 import typer
 from rich.console import Console
+from rich.progress import BarColumn, Progress, TaskID, TextColumn
 from rich.table import Table
 
-from papertrail.models import DownloadResult, DownloadStatus, ScraperMode
-from papertrail.scrapers import get_scraper, list_scrapers
-from papertrail.scrapers.file_downloader import FileDownloaderScraper
-from papertrail.tui.app import run_tui
-from papertrail.utils.concurrency import set_max_concurrent
-from papertrail.utils.dates import parse_iso_date
+from inklog.models import DownloadResult, DownloadStatus, ScraperMode
+from inklog.scrapers import get_scraper, list_scrapers
+from inklog.scrapers.file_downloader import FileDownloaderScraper
+from inklog.tui.app import run_tui
+from inklog.utils.concurrency import set_max_concurrent
+from inklog.utils.dates import parse_iso_date
 
 app = typer.Typer(add_completion=False, help="Papertrail scrapers")
 console = Console()
@@ -68,10 +70,42 @@ def tui() -> None:
 
 
 @app.command("list")
-def list_scrapers_command() -> None:
-    """List available scrapers."""
+def list_scrapers_command(
+    query: str | None = typer.Argument(
+        None,
+        help="Optional ID search (case-insensitive substring).",
+    ),
+) -> None:
+    """List available scrapers and document types."""
+    table = Table(title="Document Types")
+    table.add_column("ID", style="cyan")
+    table.add_column("Label", style="white")
+    table.add_column("Example URL", style="magenta")
+
+    needle = query.casefold() if query else None
+
+    def matches(row_id: str) -> bool:
+        if needle is None:
+            return True
+        return needle in row_id.casefold()
+
     for scraper in list_scrapers():
-        typer.echo(f"{scraper.meta.id}: {scraper.meta.title}")
+        if isinstance(scraper, FileDownloaderScraper):
+            for doc_type in scraper.doc_types:
+                full_id = f"{scraper.meta.id}:{doc_type.key}"
+                if not matches(full_id):
+                    continue
+                table.add_row(
+                    full_id,
+                    doc_type.label,
+                    doc_type.example_url,
+                )
+        else:
+            if not matches(scraper.meta.id):
+                continue
+            table.add_row(scraper.meta.id, scraper.meta.title, "")
+
+    console.print(table)
 
 
 @app.command()
@@ -167,26 +201,91 @@ def run(
 
     resolved_output_dir = output_dir or scraper.meta.default_output_dir
     label_map, label_order = _label_info(scraper)
+    progress = Progress(
+        TextColumn("{task.fields[id]}", style="bold cyan"),
+        BarColumn(
+            bar_width=28,
+            style="bright_blue",
+            complete_style="green",
+            finished_style="green",
+            pulse_style="magenta",
+        ),
+        TextColumn("[green]Found {task.fields[found]}[/green]"),
+        TextColumn("[yellow]Not Found {task.fields[not_found]}[/yellow]"),
+        TextColumn("[blue]Skipped {task.fields[skipped]}[/blue]"),
+        TextColumn("[red]Failed {task.fields[failed]}[/red]"),
+        transient=True,
+        console=console,
+    )
+
+    selected_doc_types = []
+    if isinstance(scraper, FileDownloaderScraper):
+        selected_doc_types = [
+            doc_type for doc_type in scraper.doc_types if options.get(doc_type.key)
+        ]
+    total_per_row = 1
+    if scraper.meta.supports_date_range and start and end:
+        total_per_row = (end - start).days + 1
+
+    task_ids: dict[str, TaskID] = {}
+    for doc_type in selected_doc_types:
+        full_id = f"{base_id}:{doc_type.key}"
+        task_ids[full_id] = progress.add_task(
+            "",
+            total=total_per_row,
+            id=full_id,
+            found=0,
+            not_found=0,
+            skipped=0,
+            failed=0,
+        )
 
     def on_result(result: DownloadResult) -> None:
-        status_label = _status_label(result.status)
-        label = label_map.get(result.document.doc_type, result.document.doc_type)
-        if result.status == DownloadStatus.NOT_FOUND:
-            return
-        line = f"{status_label} [{label}] {result.document.filename}"
-        if result.status == DownloadStatus.FAILED and result.error:
-            line = f"{line} ({result.error})"
-        console.print(line)
+        if isinstance(scraper, FileDownloaderScraper):
+            full_id = f"{base_id}:{result.document.doc_type}"
+        else:
+            full_id = base_id
+        task_id = task_ids.get(full_id)
+        if task_id is not None:
+            task = progress.tasks[task_id]
+            found = task.fields.get("found", 0)
+            not_found = task.fields.get("not_found", 0)
+            skipped = task.fields.get("skipped", 0)
+            failed = task.fields.get("failed", 0)
+            if result.status == DownloadStatus.SUCCESS:
+                found += 1
+            elif result.status == DownloadStatus.NOT_FOUND:
+                not_found += 1
+            elif result.status == DownloadStatus.SKIPPED:
+                skipped += 1
+            else:
+                failed += 1
+            progress.update(
+                cast(TaskID, task_id),
+                advance=1,
+                found=found,
+                not_found=not_found,
+                skipped=skipped,
+                failed=failed,
+            )
 
-    result = asyncio.run(
-        scraper.run(
-            start_date=start,
-            end_date=end,
-            output_dir=resolved_output_dir,
-            options=options,
-            on_result=on_result,
+        if result.status == DownloadStatus.FAILED:
+            label = label_map.get(result.document.doc_type, result.document.doc_type)
+            line = f"[red]FAILED[/red] [{label}] {result.document.filename}"
+            if result.error:
+                line = f"{line} ({result.error})"
+            console.print(line)
+
+    with progress:
+        result = asyncio.run(
+            scraper.run(
+                start_date=start,
+                end_date=end,
+                output_dir=resolved_output_dir,
+                options=options,
+                on_result=on_result,
+            )
         )
-    )
 
     _print_summary(result.results, label_map, label_order)
 
@@ -200,6 +299,8 @@ def _status_label(status: DownloadStatus) -> str:
         return "[green]FOUND[/green]"
     if status == DownloadStatus.NOT_FOUND:
         return "[yellow]NOT FOUND[/yellow]"
+    if status == DownloadStatus.SKIPPED:
+        return "[blue]SKIPPED[/blue]"
     return "[red]FAILED[/red]"
 
 
@@ -216,12 +317,19 @@ def _print_summary(
             {
                 DownloadStatus.SUCCESS: 0,
                 DownloadStatus.NOT_FOUND: 0,
+                DownloadStatus.SKIPPED: 0,
                 DownloadStatus.FAILED: 0,
             },
         )
         status_counts[result.status] += 1
 
-    console.print("\nSummary:")
+    summary_table = Table(title="Summary")
+    summary_table.add_column("Label", style="white")
+    summary_table.add_column("Found", style="green", justify="right")
+    summary_table.add_column("Not Found", style="yellow", justify="right")
+    summary_table.add_column("Skipped", style="blue", justify="right")
+    summary_table.add_column("Failed", style="red", justify="right")
+
     seen_labels: set[str] = set()
     for key in label_order:
         label = label_map.get(key, key)
@@ -229,23 +337,40 @@ def _print_summary(
             continue
         status = counts[label]
         seen_labels.add(label)
-        console.print(
-            f"- {label}: Found {status[DownloadStatus.SUCCESS]}, Not found {status[DownloadStatus.NOT_FOUND]}, "
-            f"Failed {status[DownloadStatus.FAILED]}"
+        summary_table.add_row(
+            label,
+            str(status[DownloadStatus.SUCCESS]),
+            str(status[DownloadStatus.NOT_FOUND]),
+            str(status[DownloadStatus.SKIPPED]),
+            str(status[DownloadStatus.FAILED]),
         )
 
     for label, status in counts.items():
         if label in seen_labels:
             continue
-        console.print(
-            f"- {label}: Found {status[DownloadStatus.SUCCESS]}, Not found {status[DownloadStatus.NOT_FOUND]}, "
-            f"Failed {status[DownloadStatus.FAILED]}"
+        summary_table.add_row(
+            label,
+            str(status[DownloadStatus.SUCCESS]),
+            str(status[DownloadStatus.NOT_FOUND]),
+            str(status[DownloadStatus.SKIPPED]),
+            str(status[DownloadStatus.FAILED]),
         )
 
     found = sum(status[DownloadStatus.SUCCESS] for status in counts.values())
     not_found = sum(status[DownloadStatus.NOT_FOUND] for status in counts.values())
+    skipped = sum(status[DownloadStatus.SKIPPED] for status in counts.values())
     failed = sum(status[DownloadStatus.FAILED] for status in counts.values())
-    console.print(f"Total: Found {found}, Not found {not_found}, Failed {failed}.")
+    summary_table.add_section()
+    summary_table.add_row(
+        "Total",
+        str(found),
+        str(not_found),
+        str(skipped),
+        str(failed),
+    )
+
+    console.print("\n")
+    console.print(summary_table)
 
 
 def _label_info(scraper) -> tuple[dict[str, str], list[str]]:

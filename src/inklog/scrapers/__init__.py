@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from importlib import import_module
 from pkgutil import iter_modules
 
-from papertrail.models import Scraper
+from inklog.models import Scraper
 
 
 def _discover_scrapers() -> dict[str, Scraper]:

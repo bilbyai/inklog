@@ -5,14 +5,14 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from papertrail.models import (
+from inklog.models import (
     DocTypeConfig,
     FileDownloaderConfig,
     FilenameRule,
     ScraperMeta,
     ScraperMode,
 )
-from papertrail.scrapers.file_downloader import FileDownloaderScraper
+from inklog.scrapers.file_downloader import FileDownloaderScraper
 
 DOC_TYPES = [
     DocTypeConfig(
