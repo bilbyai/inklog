@@ -1,6 +1,6 @@
 [project]
 name = "inklog"
-version = "0.1.2"
+version = "0.2.0"
 description = "Analyst-friendly scrapers with TUI and uvx support"
 readme = "README.md"
 requires-python = ">=3.12"
