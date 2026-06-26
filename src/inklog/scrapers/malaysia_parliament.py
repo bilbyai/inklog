@@ -56,9 +56,101 @@ DOC_TYPES = [
         output_subdir="lower_house/written_answers",
         url_rules=[
             FilenameRule(
-                start_date=date(1900, 1, 1),
+                start_date=date(2019, 4, 11),
+                end_date=date(2019, 4, 11),
+                template="https://parlimen.gov.my/files/jindex/pdf/Pertanyaan%20Jawapan%20Bukan%20Lisan%2022019.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2019, 7, 18),
+                end_date=date(2019, 7, 18),
+                template="https://parlimen.gov.my/files/jindex/pdf/Jawapan%20Bertulis%20dikemaskini%20pada%2018%20Sept%202019.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2019, 12, 5),
+                end_date=date(2019, 12, 5),
+                template="https://parlimen.gov.my/files/jindex/pdf/Kemaskini%20Jawapan%20Bukan%20Lisan%2017%20Disember%202019%201%20PM.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2020, 8, 28),
+                end_date=date(2020, 8, 28),
+                template="https://parlimen.gov.my/files/jindex/pdf/Telah%20dikemaskini%20pada%209%20September%202020.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2020, 12, 17),
+                end_date=date(2020, 12, 17),
+                template="https://parlimen.gov.my/files/jindex/pdf/JDR_BERTULIS.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2021, 10, 15),
+                end_date=date(2021, 10, 15),
+                template="https://parlimen.gov.my/files/jindex/pdf/JDRBERTULIS.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2021, 12, 16),
+                end_date=date(2021, 12, 16),
+                template="https://parlimen.gov.my/files/jindex/pdf/JDRBL16122021.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2022, 3, 25),
+                end_date=date(2022, 3, 25),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBL25032022.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2022, 8, 8),
+                end_date=date(2022, 8, 8),
+                template="https://parlimen.gov.my/files/jindex/pdf/Jawapan%20Bukan%20Lisan%20(Bertulis).pdf"
+            ),
+            FilenameRule(
+                start_date=date(2023, 4, 5),
+                end_date=date(2023, 4, 5),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBL05042023.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2023, 6, 16),
+                end_date=date(2023, 6, 16),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBL%20DR%20M2P2P15.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2023, 11, 30),
+                end_date=date(2023, 11, 30),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBL30112023.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2024, 3, 27),
+                end_date=date(2024, 3, 27),
+                template="https://parlimen.gov.my/files/jindex/pdf/JDRBL27032024.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2024, 7, 18),
+                end_date=date(2024, 7, 18),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBL18072024.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2024, 12, 12),
+                end_date=date(2024, 12, 12),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBL12122024.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2024, 3, 6),
+                end_date=date(2024, 3, 6),
+                template="https://parlimen.gov.my/files/jindex/pdf/BERTULIS%20M1P4P15.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2024, 8, 28),
+                end_date=date(2024, 8, 28),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBDR2107202528082025.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2024, 12, 4),
+                end_date=date(2024, 12, 4),
+                template="https://parlimen.gov.my/files/jindex/pdf/JBDR0610202504122025NEWLATEST.pdf"
+            ),
+            FilenameRule(
+                start_date=date(2025, 1, 1),
                 end_date=date(2100, 12, 31),
+                # Guess for future documents, we literally can't predict the future
                 template="https://www.parlimen.gov.my/files/jindex/pdf/JBL{DDMMYYYY}.pdf",
+                warning="This rule is a guess and may not work for future documents."
             ),
         ],
         default_enabled=True,

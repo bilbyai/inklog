@@ -1,15 +1,15 @@
 # Inklog
 
-Inklog is a collection of uvx-friendly scrapers for analysts. It provides a TUI for browsing available scrapers and a CLI for automation. The current focus is downloading files (PDF/EPUB). Webpage-to-markdown scraping is planned but not implemented yet.
+Inklog is a collection of uvx-friendly scrapers for analysts. It provides a CLI for automation and a TUI (work in progress) for browsing available scrapers. The current focus is downloading files (PDF/EPUB). Webpage-to-markdown scraping is planned but not implemented yet.
 
 All dates in this repository use the ISO8601 format: `YYYY-MM-DD`.
 
 ## Quick start
 
-### Run the TUI
+### Run a scraper (CLI)
 
 ```bash
-uvx inklog
+uvx inklog run malaysia_parliament 2025-11-01 2025-11-30
 ```
 
 ### List scrapers
@@ -24,10 +24,10 @@ uvx inklog list
 uvx inklog info malaysia_parliament
 ```
 
-### Run a scraper (CLI)
+### Run the TUI
 
 ```bash
-uvx inklog run malaysia_parliament 2025-11-01 2025-11-30
+uvx inklog
 ```
 
 Run a single document type:
@@ -38,7 +38,7 @@ uvx inklog run malaysia_parliament:lower_house_hansard 2025-11-01 2025-11-30
 
 ## TUI
 
-The TUI shows the available scrapers, their descriptions, and lets you run a scraper with date ranges and options.
+The TUI is a work in progress. It shows the available scrapers, their descriptions, and lets you run a scraper with date ranges and options.
 Each Malaysia Parliament document type appears as its own row for quick runs.
 
 Key bindings:

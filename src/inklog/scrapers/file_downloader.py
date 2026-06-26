@@ -116,7 +116,10 @@ def _build_documents(
     for doc_type in doc_types:
         if target_date is None:
             raise ValueError("target_date is required for file downloads")
-        rule = select_rule(doc_type.url_rules, target_date)
+        try:
+            rule = select_rule(doc_type.url_rules, target_date)
+        except ValueError:
+            continue
         url = render_template(rule.template, target_date)
         iso_date = target_date.strftime("%Y-%m-%d")
         filename = f"{doc_type.filename} - {iso_date}.pdf"

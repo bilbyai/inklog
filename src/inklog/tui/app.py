@@ -1,4 +1,4 @@
-"""Textual TUI for Papertrail."""
+"""Textual TUI for Inklog."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from inklog.scrapers import list_scrapers
 from inklog.scrapers.file_downloader import FileDownloaderScraper
 from inklog.utils.concurrency import get_max_concurrent, set_max_concurrent
 from inklog.utils.dates import parse_iso_date
+from inklog.utils.filename_rules import count_matching_dates
 
 
 @dataclass
@@ -186,7 +187,7 @@ class MaxConcurrentScreen(ModalScreen[int | None]):
         self.dismiss(None)
 
 
-class PapertrailApp(App):
+class InklogApp(App):
     max_concurrent_value = reactive(0)
 
     TITLE = "inklog"
@@ -358,7 +359,16 @@ class PapertrailApp(App):
         total_dates = _date_count(start, end)
         for row_id in self.selected_keys:
             state = self.row_states[row_id]
-            state.total = total_dates
+            row = self.rows_by_key.get(row_id)
+            total = total_dates
+            if row and isinstance(row.scraper, FileDownloaderScraper):
+                doc_type = next(
+                    (doc for doc in row.scraper.doc_types if doc.key == row.row_id),
+                    None,
+                )
+                if doc_type:
+                    total = count_matching_dates(doc_type.url_rules, start, end)
+            state.total = total
             state.completed = 0
             state.found = 0
             state.not_found = 0
@@ -419,7 +429,7 @@ class PapertrailApp(App):
 
 
 def run_tui() -> None:
-    app = PapertrailApp()
+    app = InklogApp()
     app.run()
 
 

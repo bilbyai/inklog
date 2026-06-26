@@ -1,8 +1,9 @@
-"""CLI entrypoint for Papertrail."""
+"""CLI entrypoint for Inklog."""
 
 from __future__ import annotations
 
 import asyncio
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from typing import cast
 
@@ -17,9 +18,23 @@ from inklog.scrapers.file_downloader import FileDownloaderScraper
 from inklog.tui.app import run_tui
 from inklog.utils.concurrency import set_max_concurrent
 from inklog.utils.dates import parse_iso_date
+from inklog.utils.filename_rules import count_matching_dates
 
-app = typer.Typer(add_completion=False, help="Papertrail scrapers")
+app = typer.Typer(add_completion=False, help="Inklog: Document Scraper CLI")
 console = Console()
+
+
+def _get_version() -> str:
+    try:
+        return package_version("inklog")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(_get_version())
+        raise typer.Exit()
 
 
 def _parse_overrides(values: list[str]) -> dict[str, bool]:
@@ -57,7 +72,17 @@ def _split_scraper_target(scraper_id: str) -> tuple[str, str | None]:
 
 
 @app.callback(invoke_without_command=True)
-def main(ctx: typer.Context) -> None:
+def main(
+    ctx: typer.Context,
+    version: bool = typer.Option(
+        None,
+        "--version",
+        "-v",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the CLI version and exit.",
+    ),
+) -> None:
     """Launch TUI when no command is provided."""
     if ctx.invoked_subcommand is None:
         run_tui()
@@ -223,16 +248,24 @@ def run(
         selected_doc_types = [
             doc_type for doc_type in scraper.doc_types if options.get(doc_type.key)
         ]
-    total_per_row = 1
+    total_per_row_map: dict[str, int] = {}
     if scraper.meta.supports_date_range and start and end:
-        total_per_row = (end - start).days + 1
+        for doc_type in selected_doc_types:
+            total_per_row_map[doc_type.key] = count_matching_dates(
+                doc_type.url_rules,
+                start,
+                end,
+            )
+    else:
+        for doc_type in selected_doc_types:
+            total_per_row_map[doc_type.key] = 1
 
     task_ids: dict[str, TaskID] = {}
     for doc_type in selected_doc_types:
         full_id = f"{base_id}:{doc_type.key}"
         task_ids[full_id] = progress.add_task(
             "",
-            total=total_per_row,
+            total=total_per_row_map.get(doc_type.key, 0),
             id=full_id,
             found=0,
             not_found=0,

@@ -56,6 +56,7 @@ class FilenameRule:
     start_date: date
     end_date: date
     template: str
+    warning: str | None = None
 
     def matches(self, target_date: date) -> bool:
         return self.start_date <= target_date <= self.end_date
